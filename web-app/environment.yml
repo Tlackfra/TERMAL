@@ -1,0 +1,22 @@
+name: thermal
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.13
+  - setuptools>=75.0.1
+  - pip
+  - numpy=1.26.0
+  - opencv=4.9.0
+  - flask=2.3.3
+  - flask-sqlalchemy=3.0.5
+  - flask-cors=4.0.0
+  - psycopg2=2.9.9
+  - pillow=10.1.0
+  - pip:
+    - opcua==1.0.0
+    - flask-socketio==5.3.4
+    - eventlet==0.33.3
+    - python-dotenv==1.0.0
+    - gunicorn==21.2.0
+    - aiohttp==3.8.5

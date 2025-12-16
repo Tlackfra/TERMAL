@@ -1,0 +1,36 @@
+# Веб-фреймворк и API
+Flask==2.3.3
+Werkzeug==2.3.7
+Flask-SQLAlchemy==3.0.5
+SQLAlchemy==2.0.23
+Flask-CORS==4.0.0
+Flask-SocketIO==5.3.4
+python-socketio==5.9.0
+eventlet==0.33.3
+
+# База данных
+psycopg2-binary==2.9.7
+alembic==1.12.1
+
+# Обработка изображений и компьютерное зрение
+opencv-python-headless==4.8.1.78
+numpy==1.24.3
+Pillow==10.1.0
+imageio==2.33.1
+
+# OPC UA для интеграции с SCADA
+asyncua==0.9.96
+aiohttp==3.9.1
+async-timeout==4.0.3
+
+# Утилиты и системные библиотеки
+python-dotenv==1.0.0
+gunicorn==21.2.0
+requests==2.31.0
+python-dateutil==2.8.2
+pytz==2023.3.post1
+
+# Для тепловизионной обработки и анализа
+scipy==1.11.4
+matplotlib==3.8.2
+pandas==2.1.4

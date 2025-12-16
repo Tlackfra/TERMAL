@@ -1,0 +1,7 @@
+asyncua==0.9.96
+aiohttp==3.9.1
+async-timeout==4.0.3
+psycopg2-binary==2.9.7
+python-dotenv==1.0.0
+flask-sqlalchemy==3.0.5
+sqlalchemy==2.0.23

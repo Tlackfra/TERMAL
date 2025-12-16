@@ -1,0 +1,813 @@
+<!-- templates/index.html -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тепловизионный мониторинг</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.8.1/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root {
+            --alarm-color: #dc3545;
+            --warning-color: #ffc107;
+            --normal-color: #28a745;
+        }
+        
+        .thermal-overlay {
+            position: absolute;
+            border: 2px solid;
+            pointer-events: all;
+            transition: all 0.3s;
+        }
+        
+        .zone-alarm {
+            border-color: var(--alarm-color) !important;
+            background-color: rgba(220, 53, 69, 0.2) !important;
+            animation: pulse-alarm 1s infinite;
+        }
+        
+        .zone-warning {
+            border-color: var(--warning-color) !important;
+            background-color: rgba(255, 193, 7, 0.2) !important;
+            animation: pulse-warning 2s infinite;
+        }
+        
+        .zone-normal {
+            border-color: var(--normal-color) !important;
+            background-color: rgba(40, 167, 69, 0.2) !important;
+        }
+        
+        @keyframes pulse-alarm {
+            0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(220, 53, 69, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+        }
+        
+        @keyframes pulse-warning {
+            0% { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(255, 193, 7, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0); }
+        }
+        
+        .temperature-badge {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: bold;
+            z-index: 100;
+        }
+        
+        .video-container {
+            position: relative;
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            min-height: 400px;
+        }
+        
+        #video-stream {
+            width: 100%;
+            height: auto;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        
+        .status-online { background-color: #28a745; }
+        .status-offline { background-color: #dc3545; }
+        
+        .cursor-crosshair {
+            cursor: crosshair;
+        }
+        
+        .alert-flash {
+            animation: flash 1s infinite;
+        }
+        
+        @keyframes flash {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container-fluid">
+            <a class="navbar-brand" href="#">
+                <i class="bi bi-thermometer-sun me-2"></i>
+                Тепловизионный мониторинг
+            </a>
+            <div class="d-flex align-items-center">
+                <div id="connection-status" class="me-3">
+                    <span class="badge bg-secondary">
+                        <span class="status-indicator status-offline"></span>
+                        Отключено
+                    </span>
+                </div>
+                <div class="me-3">
+                    <span class="badge" id="system-status">Загрузка...</span>
+                </div>
+                <button class="btn btn-sm btn-outline-light" id="thermal-mode-toggle">
+                    <i class="bi bi-power"></i>
+                    <span id="thermal-mode-text">Включить тепловизор</span>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid mt-3">
+        <div class="row">
+            <!-- Основное видео -->
+            <div class="col-lg-8">
+                <div class="card">
+                    <div class="card-header">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h5 class="mb-0">
+                                <i class="bi bi-camera-video"></i>
+                                Тепловизионное изображение
+                            </h5>
+                            <div class="btn-group">
+                                <button class="btn btn-sm btn-outline-primary" onclick="captureSnapshot()">
+                                    <i class="bi bi-camera"></i> Снимок
+                                </button>
+                                <button class="btn btn-sm btn-outline-secondary" onclick="toggleZones()">
+                                    <i class="bi bi-bounding-box"></i> Зоны
+                                </button>
+                                <button class="btn btn-sm btn-outline-info" onclick="showStatistics()">
+                                    <i class="bi bi-graph-up"></i> Статистика
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="video-container" id="video-container">
+                            <!-- Видеопоток -->
+                            <img id="video-stream" src="/stream/video" 
+                                 alt="Тепловизионный поток" 
+                                 class="img-fluid"
+                                 onload="initCanvas()">
+                            
+                            <!-- Canvas для рисования зон -->
+                            <canvas id="zone-canvas" class="position-absolute top-0 start-0"></canvas>
+                            
+                            <!-- Температурные зоны будут добавляться сюда -->
+                            <div id="zones-container"></div>
+                        </div>
+                    </div>
+                    <div class="card-footer">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text">Палитра</span>
+                                    <select class="form-select" id="palette-select" onchange="changePalette(this.value)">
+                                        <option value="whitehot">White Hot</option>
+                                        <option value="blackhot">Black Hot</option>
+                                        <option value="rainbow">Rainbow</option>
+                                        <option value="ironbow">Ironbow</option>
+                                        <option value="fire">Fire</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" 
+                                           id="auto-refresh" checked>
+                                    <label class="form-check-label" for="auto-refresh">
+                                        Автообновление
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- PTZ управление -->
+                        <div class="mt-2">
+                            <div class="btn-group btn-group-sm">
+                                <button class="btn btn-outline-secondary" onclick="ptzControl('up')" title="Вверх">
+                                    <i class="bi bi-arrow-up"></i>
+                                </button>
+                                <button class="btn btn-outline-secondary" onclick="ptzControl('down')" title="Вниз">
+                                    <i class="bi bi-arrow-down"></i>
+                                </button>
+                                <button class="btn btn-outline-secondary" onclick="ptzControl('left')" title="Влево">
+                                    <i class="bi bi-arrow-left"></i>
+                                </button>
+                                <button class="btn btn-outline-secondary" onclick="ptzControl('right')" title="Вправо">
+                                    <i class="bi bi-arrow-right"></i>
+                                </button>
+                                <button class="btn btn-outline-secondary" onclick="ptzControl('zoom_in')" title="Приблизить">
+                                    <i class="bi bi-zoom-in"></i>
+                                </button>
+                                <button class="btn btn-outline-secondary" onclick="ptzControl('zoom_out')" title="Отдалить">
+                                    <i class="bi bi-zoom-out"></i>
+                                </button>
+                                <button class="btn btn-outline-danger" onclick="ptzControl('stop')" title="Стоп">
+                                    <i class="bi bi-stop-fill"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Панель управления -->
+            <div class="col-lg-4">
+                <!-- Температурные зоны -->
+                <div class="card mb-3">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="bi bi-bounding-box me-2"></i>
+                            Температурные зоны
+                        </h5>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="list-group list-group-flush" id="zones-list">
+                            <!-- Зоны будут добавляться динамически -->
+                            <div class="list-group-item text-center text-muted">
+                                Загрузка зон...
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card-footer">
+                        <button class="btn btn-sm btn-outline-primary w-100" onclick="showZoneDialog()">
+                            <i class="bi bi-plus-circle"></i> Добавить зону
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Активные тревоги -->
+                <div class="card mb-3 border-danger">
+                    <div class="card-header bg-danger text-white">
+                        <h5 class="mb-0">
+                            <i class="bi bi-alarm me-2"></i>
+                            Активные тревоги
+                        </h5>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="list-group list-group-flush" id="alarms-list">
+                            <div class="list-group-item text-center text-muted">
+                                Нет активных тревог
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Статистика -->
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">
+                            <i class="bi bi-speedometer2 me-2"></i>
+                            Статистика системы
+                        </h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row text-center mb-3">
+                            <div class="col-6">
+                                <div class="border rounded p-2">
+                                    <div class="h2" id="max-temperature">--°C</div>
+                                    <small class="text-muted">Максимум</small>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="border rounded p-2">
+                                    <div class="h2 text-info" id="avg-temperature">--°C</div>
+                                    <small class="text-muted">Средняя</small>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="progress" style="height: 20px;">
+                            <div class="progress-bar bg-success" id="normal-bar" style="width: 100%">
+                                Норма: 100%
+                            </div>
+                            <div class="progress-bar bg-warning" id="warning-bar" style="width: 0%">
+                                Предупреждение: 0%
+                            </div>
+                            <div class="progress-bar bg-danger" id="alarm-bar" style="width: 0%">
+                                Авария: 0%
+                            </div>
+                        </div>
+                        
+                        <div class="mt-3">
+                            <small class="text-muted">
+                                Последнее обновление: <span id="last-update">--:--:--</span>
+                            </small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно для создания зоны -->
+    <div class="modal fade" id="zoneModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Создание температурной зоны</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">Название зоны</label>
+                        <input type="text" class="form-control" id="zone-name" 
+                               placeholder="Например: Подшипник левый">
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label class="form-label">Температура предупреждения (°C)</label>
+                            <input type="number" class="form-control" id="zone-warning-temp" 
+                                   value="45" step="0.1">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Температура аварии (°C)</label>
+                            <input type="number" class="form-control" id="zone-alarm-temp" 
+                                   value="55" step="0.1">
+                        </div>
+                    </div>
+                    <div class="mt-3">
+                        <label class="form-label">Коэффициент излучения</label>
+                        <input type="range" class="form-range" id="zone-emissivity" 
+                               min="0.1" max="1" step="0.01" value="0.95">
+                        <div class="d-flex justify-content-between">
+                            <small>0.1</small>
+                            <small id="emissivity-value">0.95</small>
+                            <small>1.0</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                        Отмена
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="createZone()">
+                        Сохранить
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Глобальные переменные
+        let ws = null;
+        let isConnected = false;
+        let thermalMode = false;
+        let zones = [];
+        let alarms = [];
+        let temperatureData = {};
+        
+        // Инициализация
+        document.addEventListener('DOMContentLoaded', function() {
+            checkHealth();
+            connectWebSocket();
+            loadThermalZones();
+            loadActiveAlarms();
+            
+            // Обновление коэффициента излучения
+            document.getElementById('zone-emissivity').addEventListener('input', function(e) {
+                document.getElementById('emissivity-value').textContent = e.target.value;
+            });
+        });
+        
+        // Проверка здоровья системы
+        async function checkHealth() {
+            try {
+                const response = await fetch('/api/health');
+                const data = await response.json();
+                
+                updateConnectionStatus(data.camera_connected);
+                updateSystemStatus('normal');
+                
+            } catch (error) {
+                console.error('Health check failed:', error);
+                updateConnectionStatus(false);
+                updateSystemStatus('error');
+            }
+        }
+        
+        // WebSocket подключение
+        function connectWebSocket() {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}/ws`;
+            
+            ws = new WebSocket(wsUrl);
+            
+            ws.onopen = function() {
+                isConnected = true;
+                updateConnectionStatus(true);
+                console.log('WebSocket connected');
+            };
+            
+            ws.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    handleWebSocketMessage(data);
+                } catch (error) {
+                    console.error('Failed to parse WebSocket message:', error);
+                }
+            };
+            
+            ws.onclose = function() {
+                isConnected = false;
+                updateConnectionStatus(false);
+                console.log('WebSocket disconnected');
+                
+                // Переподключение через 5 секунд
+                setTimeout(connectWebSocket, 5000);
+            };
+            
+            ws.onerror = function(error) {
+                console.error('WebSocket error:', error);
+            };
+        }
+        
+        // Обработка WebSocket сообщений
+        function handleWebSocketMessage(data) {
+            switch (data.type) {
+                case 'temperature_update':
+                    updateTemperatureData(data.data);
+                    updateAlarms(data.alarms || []);
+                    break;
+                
+                case 'alarm':
+                    showAlarmNotification(data);
+                    break;
+            }
+        }
+        
+        // Обновление температурных данных
+        function updateTemperatureData(data) {
+            temperatureData = data;
+            
+            // Обновляем статистику
+            updateStatistics(data);
+            
+            // Обновляем список зон
+            updateZonesDisplay(data.zones || []);
+            
+            // Обновляем время
+            document.getElementById('last-update').textContent = 
+                new Date().toLocaleTimeString();
+        }
+        
+        // Обновление статистики
+        function updateStatistics(data) {
+            const zones = data.zones || [];
+            
+            if (zones.length === 0) return;
+            
+            // Максимальная температура
+            const maxTemp = Math.max(...zones.map(z => z.temperature));
+            document.getElementById('max-temperature').textContent = 
+                maxTemp.toFixed(1) + '°C';
+            
+            // Средняя температура
+            const avgTemp = zones.reduce((sum, z) => sum + z.temperature, 0) / zones.length;
+            document.getElementById('avg-temperature').textContent = 
+                avgTemp.toFixed(1) + '°C';
+            
+            // Статус зон
+            const normalCount = zones.filter(z => z.status === 'normal').length;
+            const warningCount = zones.filter(z => z.status === 'warning').length;
+            const alarmCount = zones.filter(z => z.status === 'alarm').length;
+            const total = zones.length;
+            
+            // Обновляем прогресс-бар
+            const normalPercent = (normalCount / total) * 100;
+            const warningPercent = (warningCount / total) * 100;
+            const alarmPercent = (alarmCount / total) * 100;
+            
+            document.getElementById('normal-bar').style.width = `${normalPercent}%`;
+            document.getElementById('warning-bar').style.width = `${warningPercent}%`;
+            document.getElementById('alarm-bar').style.width = `${alarmPercent}%`;
+            
+            document.getElementById('normal-bar').textContent = `Норма: ${normalCount}`;
+            document.getElementById('warning-bar').textContent = `Предупреждение: ${warningCount}`;
+            document.getElementById('alarm-bar').textContent = `Авария: ${alarmCount}`;
+        }
+        
+        // Обновление отображения зон
+        function updateZonesDisplay(zonesData) {
+            const container = document.getElementById('zones-container');
+            container.innerHTML = '';
+            
+            zonesData.forEach(zone => {
+                const zoneElement = document.createElement('div');
+                zoneElement.className = `thermal-overlay zone-${zone.status}`;
+                zoneElement.style.left = `${zone.x || 100}px`;
+                zoneElement.style.top = `${zone.y || 100}px`;
+                zoneElement.style.width = `${zone.width || 100}px`;
+                zoneElement.style.height = `${zone.height || 100}px`;
+                zoneElement.title = `${zone.name}: ${zone.temperature}°C`;
+                
+                // Температурный бейдж
+                const badge = document.createElement('div');
+                badge.className = 'temperature-badge';
+                badge.style.left = '5px';
+                badge.style.top = '5px';
+                badge.textContent = `${zone.temperature}°C`;
+                zoneElement.appendChild(badge);
+                
+                // Название зоны
+                const nameBadge = document.createElement('div');
+                nameBadge.className = 'temperature-badge';
+                nameBadge.style.right = '5px';
+                nameBadge.style.bottom = '5px';
+                nameBadge.textContent = zone.name;
+                zoneElement.appendChild(nameBadge);
+                
+                container.appendChild(zoneElement);
+            });
+        }
+        
+        // Загрузка температурных зон
+        async function loadThermalZones() {
+            try {
+                const response = await fetch('/api/thermal/zones');
+                zones = await response.json();
+                
+                updateZonesList();
+            } catch (error) {
+                console.error('Failed to load zones:', error);
+            }
+        }
+        
+        // Обновление списка зон
+        function updateZonesList() {
+            const list = document.getElementById('zones-list');
+            list.innerHTML = '';
+            
+            zones.forEach(zone => {
+                const item = document.createElement('div');
+                item.className = 'list-group-item';
+                item.innerHTML = `
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <strong>${zone.name}</strong><br>
+                            <small class="text-muted">${zone.warning_temp}°C / ${zone.alarm_temp}°C</small>
+                        </div>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="editZone(${zone.id})">
+                            <i class="bi bi-pencil"></i>
+                        </button>
+                    </div>
+                `;
+                list.appendChild(item);
+            });
+        }
+        
+        // Загрузка активных тревог
+        async function loadActiveAlarms() {
+            try {
+                const response = await fetch('/api/alarms/active');
+                alarms = await response.json();
+                
+                updateAlarmsList();
+            } catch (error) {
+                console.error('Failed to load alarms:', error);
+            }
+        }
+        
+        // Обновление списка тревог
+        function updateAlarmsList() {
+            const list = document.getElementById('alarms-list');
+            
+            if (alarms.length === 0) {
+                list.innerHTML = `
+                    <div class="list-group-item text-center text-muted">
+                        Нет активных тревог
+                    </div>
+                `;
+                return;
+            }
+            
+            list.innerHTML = '';
+            
+            alarms.forEach(alarm => {
+                const item = document.createElement('div');
+                item.className = `list-group-item list-group-item-${alarm.alarm_type === 'alarm' ? 'danger' : 'warning'}`;
+                item.innerHTML = `
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <strong>${alarm.zone_name}</strong><br>
+                            <small>${alarm.message}</small><br>
+                            <small class="text-muted">${alarm.temperature}°C (порог: ${alarm.threshold}°C)</small>
+                        </div>
+                        <button class="btn btn-sm btn-outline-dark" 
+                                onclick="acknowledgeAlarm(${alarm.id})"
+                                title="Подтвердить">
+                            <i class="bi bi-check-circle"></i>
+                        </button>
+                    </div>
+                `;
+                list.appendChild(item);
+            });
+        }
+        
+        // Обновление тревог
+        function updateAlarms(newAlarms) {
+            alarms = newAlarms;
+            updateAlarmsList();
+        }
+        
+        // Показать уведомление о тревоге
+        function showAlarmNotification(alarm) {
+            // Используем Notification API если доступно
+            if ('Notification' in window && Notification.permission === 'granted') {
+                new Notification(`Тепловая тревога: ${alarm.zone_name}`, {
+                    body: alarm.message,
+                    icon: '/static/icon.png'
+                });
+            }
+            
+            // Или показываем alert
+            alert(`🚨 ${alarm.message}`);
+        }
+        
+        // Управление PTZ
+        function ptzControl(direction) {
+            if (!isConnected) {
+                alert('Нет подключения к серверу');
+                return;
+            }
+            
+            fetch(`/api/camera/ptz/${direction}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ speed: 0.5 })
+            }).catch(error => {
+                console.error('PTZ control failed:', error);
+            });
+        }
+        
+        // Создание снимка
+        async function captureSnapshot() {
+            try {
+                const response = await fetch('/api/camera/snapshot');
+                const blob = await response.blob();
+                
+                // Создаем ссылку для скачивания
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `thermal_snapshot_${Date.now()}.jpg`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+                
+            } catch (error) {
+                console.error('Failed to capture snapshot:', error);
+                alert('Ошибка создания снимка');
+            }
+        }
+        
+        // Создание зоны
+        async function createZone() {
+            const name = document.getElementById('zone-name').value.trim();
+            const warningTemp = parseFloat(document.getElementById('zone-warning-temp').value);
+            const alarmTemp = parseFloat(document.getElementById('zone-alarm-temp').value);
+            const emissivity = parseFloat(document.getElementById('zone-emissivity').value);
+            
+            if (!name) {
+                alert('Введите название зоны');
+                return;
+            }
+            
+            const zone = {
+                name,
+                warning_temp: warningTemp,
+                alarm_temp: alarmTemp,
+                emissivity,
+                x: 100,
+                y: 100,
+                width: 100,
+                height: 100
+            };
+            
+            try {
+                const response = await fetch('/api/thermal/zones', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(zone)
+                });
+                
+                if (response.ok) {
+                    // Закрываем модальное окно
+                    const modal = bootstrap.Modal.getInstance(document.getElementById('zoneModal'));
+                    modal.hide();
+                    
+                    // Перезагружаем зоны
+                    await loadThermalZones();
+                    
+                    alert('Зона успешно создана');
+                } else {
+                    throw new Error('Failed to create zone');
+                }
+            } catch (error) {
+                console.error('Failed to create zone:', error);
+                alert('Ошибка создания зоны');
+            }
+        }
+        
+        // Подтверждение тревоги
+        async function acknowledgeAlarm(alarmId) {
+            try {
+                const response = await fetch(`/api/alarms/${alarmId}/acknowledge`, {
+                    method: 'POST'
+                });
+                
+                if (response.ok) {
+                    // Обновляем список тревог
+                    await loadActiveAlarms();
+                }
+            } catch (error) {
+                console.error('Failed to acknowledge alarm:', error);
+            }
+        }
+        
+        // Вспомогательные функции
+        function updateConnectionStatus(connected) {
+            const element = document.getElementById('connection-status');
+            const badge = connected ? 'bg-success' : 'bg-secondary';
+            const text = connected ? 'Подключено' : 'Отключено';
+            const statusClass = connected ? 'status-online' : 'status-offline';
+            
+            element.innerHTML = `
+                <span class="badge ${badge}">
+                    <span class="status-indicator ${statusClass}"></span>
+                    ${text}
+                </span>
+            `;
+        }
+        
+        function updateSystemStatus(status) {
+            const element = document.getElementById('system-status');
+            let badgeClass = 'bg-secondary';
+            let text = 'Неизвестно';
+            
+            switch (status) {
+                case 'normal':
+                    badgeClass = 'bg-success';
+                    text = 'НОРМА';
+                    break;
+                case 'warning':
+                    badgeClass = 'bg-warning';
+                    text = 'ПРЕДУПРЕЖДЕНИЕ';
+                    break;
+                case 'alarm':
+                    badgeClass = 'bg-danger';
+                    text = 'АВАРИЯ';
+                    break;
+                case 'error':
+                    badgeClass = 'bg-danger';
+                    text = 'ОШИБКА';
+                    break;
+            }
+            
+            element.className = `badge ${badgeClass}`;
+            element.textContent = text;
+        }
+        
+        function showZoneDialog() {
+            const modal = new bootstrap.Modal(document.getElementById('zoneModal'));
+            modal.show();
+        }
+        
+        function toggleZones() {
+            const container = document.getElementById('zones-container');
+            container.style.display = container.style.display === 'none' ? 'block' : 'none';
+        }
+        
+        function showStatistics() {
+            alert('Статистика системы:\n' + 
+                  JSON.stringify(temperatureData, null, 2));
+        }
+        
+        function changePalette(palette) {
+            // Здесь будет вызов API для смены палитры
+            console.log('Changing palette to:', palette);
+        }
+        
+        // Инициализация canvas
+        function initCanvas() {
+            const canvas = document.getElementById('zone-canvas');
+            const video = document.getElementById('video-stream');
+            
+            canvas.width = video.clientWidth;
+            canvas.height = video.clientHeight;
+            
+            console.log('Canvas initialized:', canvas.width, 'x', canvas.height);
+        }
+    </script>
+</body>
+</html>
